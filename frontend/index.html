@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>P&ID Instrument Index Extractor</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --border: #2d3148;
+    --accent: #4f8ef7;
+    --accent-dim: #1e3a6e;
+    --success: #22c55e;
+    --warning: #f59e0b;
+    --error: #ef4444;
+    --skip: #6b7280;
+    --text: #e2e8f0;
+    --text-dim: #8892a4;
+    --font: 'Segoe UI', system-ui, sans-serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 40px 16px 60px;
+  }
+
+  header {
+    text-align: center;
+    margin-bottom: 40px;
+  }
+
+  header h1 {
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #fff;
+  }
+
+  header p {
+    margin-top: 8px;
+    color: var(--text-dim);
+    font-size: 0.9rem;
+  }
+
+  .badge {
+    display: inline-block;
+    background: var(--accent-dim);
+    color: var(--accent);
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 8px;
+    border-radius: 4px;
+    margin-bottom: 12px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    width: 100%;
+    max-width: 640px;
+  }
+
+  /* ── Upload zone ── */
+  #drop-zone {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 48px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+
+  #drop-zone:hover,
+  #drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(79, 142, 247, 0.06);
+  }
+
+  #drop-zone svg {
+    width: 48px;
+    height: 48px;
+    margin-bottom: 12px;
+    color: var(--text-dim);
+  }
+
+  #drop-zone .label {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  #drop-zone .sub {
+    margin-top: 6px;
+    font-size: 0.8rem;
+    color: var(--text-dim);
+  }
+
+  #file-input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  #file-name {
+    margin-top: 14px;
+    font-size: 0.82rem;
+    color: var(--accent);
+    min-height: 18px;
+    text-align: center;
+  }
+
+  /* ── Button ── */
+  #run-btn {
+    margin-top: 20px;
+    width: 100%;
+    padding: 13px;
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.2s, background 0.2s;
+  }
+
+  #run-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  #run-btn:hover:not(:disabled) {
+    background: #3b76e0;
+  }
+
+  /* ── Progress ── */
+  #progress-section {
+    display: none;
+    margin-top: 28px;
+  }
+
+  #progress-section h3 {
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+    margin-bottom: 14px;
+  }
+
+  .step-list { display: flex; flex-direction: column; gap: 10px; }
+
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.88rem;
+    transition: border-color 0.2s;
+  }
+
+  .step.running { border-color: var(--accent); }
+  .step.done    { border-color: var(--success); }
+  .step.error   { border-color: var(--error); }
+  .step.skip    { opacity: 0.5; }
+
+  .step-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: 700;
+  }
+
+  .step-icon.pending  { background: var(--border); color: var(--text-dim); }
+  .step-icon.running  { background: var(--accent); animation: pulse 1.2s infinite; }
+  .step-icon.done     { background: var(--success); }
+  .step-icon.error    { background: var(--error); }
+  .step-icon.skip     { background: var(--skip); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.55; }
+  }
+
+  .step-label { flex: 1; color: var(--text); }
+
+  /* ── Error box ── */
+  #error-box {
+    display: none;
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid var(--error);
+    border-radius: 8px;
+    font-size: 0.82rem;
+    color: #fca5a5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ── Download ── */
+  #download-section {
+    display: none;
+    margin-top: 20px;
+    text-align: center;
+  }
+
+  #download-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 13px 28px;
+    background: var(--success);
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    transition: background 0.2s;
+  }
+
+  #download-btn:hover { background: #16a34a; }
+
+  #download-btn svg { width: 18px; height: 18px; }
+
+  #restart-btn {
+    display: block;
+    margin: 14px auto 0;
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 0.82rem;
+    cursor: pointer;
+    text-decoration: underline;
+  }
+
+  #restart-btn:hover { color: var(--text); }
+
+  /* ── Result summary ── */
+  #summary {
+    display: none;
+    margin-top: 16px;
+    padding: 12px 14px;
+    background: rgba(34, 197, 94, 0.08);
+    border: 1px solid rgba(34, 197, 94, 0.3);
+    border-radius: 8px;
+    font-size: 0.82rem;
+    color: #86efac;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="badge">AI-Powered</div>
+  <h1>P&ID Instrument Index Extractor</h1>
+  <p>Upload a P&ID drawing (PDF or image) to extract the instrument index as Excel.</p>
+</header>
+
+<div class="card">
+
+  <!-- Upload zone -->
+  <div id="drop-zone">
+    <input type="file" id="file-input" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff" />
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <path stroke-linecap="round" stroke-linejoin="round"
+        d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+    </svg>
+    <div class="label">Drop your file here</div>
+    <div class="sub">or click to browse &mdash; PDF, PNG, JPG, TIF</div>
+  </div>
+
+  <div id="file-name"></div>
+
+  <button id="run-btn" disabled>Extract Instrument Index</button>
+
+  <!-- Pipeline progress -->
+  <div id="progress-section">
+    <h3>Pipeline Progress</h3>
+    <div class="step-list" id="step-list"></div>
+  </div>
+
+  <!-- Error -->
+  <div id="error-box"></div>
+
+  <!-- Download -->
+  <div id="download-section">
+    <div id="summary"></div>
+    <a id="download-btn" href="#" download="instrument_index.xlsx">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+      </svg>
+      Download instrument_index.xlsx
+    </a>
+    <button id="restart-btn">Process another file</button>
+  </div>
+
+</div>
+
+<script>
+const STEP_LABELS = [
+  "File received",
+  "Extracting PDF pages",
+  "Preprocessing images",
+  "OCR extraction (Vision AI)",
+  "Reconstructing instrument tags",
+  "Building instrument index",
+];
+
+const STEP_ICON_TEXT = {
+  pending: "·",
+  running: "▶",
+  done: "✓",
+  error: "✗",
+  skip: "—",
+};
+
+let selectedFile = null;
+let currentJobId = null;
+let eventSource = null;
+
+const dropZone   = document.getElementById("drop-zone");
+const fileInput  = document.getElementById("file-input");
+const fileNameEl = document.getElementById("file-name");
+const runBtn     = document.getElementById("run-btn");
+const progressSec = document.getElementById("progress-section");
+const stepList   = document.getElementById("step-list");
+const errorBox   = document.getElementById("error-box");
+const downloadSec = document.getElementById("download-section");
+const downloadBtn = document.getElementById("download-btn");
+const restartBtn  = document.getElementById("restart-btn");
+const summaryEl   = document.getElementById("summary");
+
+// ── File selection ───────────────────────────────────────────────────────────
+
+fileInput.addEventListener("change", () => {
+  if (fileInput.files[0]) selectFile(fileInput.files[0]);
+});
+
+dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("dragover"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragover"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("dragover");
+  if (e.dataTransfer.files[0]) selectFile(e.dataTransfer.files[0]);
+});
+
+function selectFile(f) {
+  selectedFile = f;
+  fileNameEl.textContent = f.name + "  (" + (f.size / 1024).toFixed(0) + " KB)";
+  runBtn.disabled = false;
+}
+
+// ── Run ──────────────────────────────────────────────────────────────────────
+
+runBtn.addEventListener("click", startJob);
+
+async function startJob() {
+  if (!selectedFile) return;
+
+  resetUI();
+  runBtn.disabled = true;
+  progressSec.style.display = "block";
+  buildStepList(STEP_LABELS.map(() => "pending"));
+
+  const form = new FormData();
+  form.append("file", selectedFile);
+
+  let res;
+  try {
+    res = await fetch("/upload", { method: "POST", body: form });
+  } catch (err) {
+    showError("Upload failed: " + err.message);
+    return;
+  }
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ detail: "Unknown error" }));
+    showError("Upload failed: " + (body.detail || res.statusText));
+    return;
+  }
+
+  const { job_id } = await res.json();
+  currentJobId = job_id;
+  listenStatus(job_id);
+}
+
+// ── SSE status ───────────────────────────────────────────────────────────────
+
+function listenStatus(jobId) {
+  eventSource = new EventSource("/status/" + jobId);
+
+  eventSource.onmessage = (e) => {
+    const data = JSON.parse(e.data);
+    buildStepList(data.steps);
+
+    if (data.status === "complete") {
+      eventSource.close();
+      onComplete(jobId);
+    } else if (data.status === "error") {
+      eventSource.close();
+      showError(data.error + (data.logs.length ? "\n\n" + data.logs.join("\n") : ""));
+    }
+  };
+
+  eventSource.onerror = () => {
+    eventSource.close();
+    showError("Lost connection to server.");
+  };
+}
+
+// ── Step list rendering ──────────────────────────────────────────────────────
+
+function buildStepList(states) {
+  stepList.innerHTML = "";
+  STEP_LABELS.forEach((label, i) => {
+    const state = states[i] || "pending";
+    const div = document.createElement("div");
+    div.className = "step " + state;
+
+    const icon = document.createElement("div");
+    icon.className = "step-icon " + state;
+    icon.textContent = STEP_ICON_TEXT[state] || "·";
+
+    const lbl = document.createElement("div");
+    lbl.className = "step-label";
+    lbl.textContent = label;
+
+    div.appendChild(icon);
+    div.appendChild(lbl);
+    stepList.appendChild(div);
+  });
+}
+
+// ── Complete ─────────────────────────────────────────────────────────────────
+
+function onComplete(jobId) {
+  downloadBtn.href = "/download/" + jobId;
+  downloadSec.style.display = "block";
+  summaryEl.style.display = "block";
+  summaryEl.textContent = "Extraction complete. Your instrument index is ready to download.";
+}
+
+// ── Error ─────────────────────────────────────────────────────────────────────
+
+function showError(msg) {
+  errorBox.style.display = "block";
+  errorBox.textContent = msg;
+  runBtn.disabled = false;
+}
+
+// ── Restart ──────────────────────────────────────────────────────────────────
+
+restartBtn.addEventListener("click", () => {
+  if (eventSource) eventSource.close();
+  currentJobId = null;
+  selectedFile = null;
+  fileInput.value = "";
+  fileNameEl.textContent = "";
+  runBtn.disabled = true;
+  resetUI();
+});
+
+function resetUI() {
+  progressSec.style.display = "none";
+  downloadSec.style.display = "none";
+  errorBox.style.display = "none";
+  summaryEl.style.display = "none";
+  errorBox.textContent = "";
+  stepList.innerHTML = "";
+}
+</script>
+</body>
+</html>
